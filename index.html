@@ -1,0 +1,326 @@
+// Lekbeshi Municipality Mobile App (single-file starter)
+// Flutter (main.dart)
+// Pubspec dependencies (add to pubspec.yaml):
+//   http: ^0.13.6
+//   url_launcher: ^6.1.10
+//   flutter_pdfview: ^1.2.3
+//   intl: ^0.18.1
+// Note: Replace versions as needed.
+
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
+void main() {
+  runApp(LekbeshiApp());
+}
+
+class LekbeshiApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Lekbeshi Municipality',
+      theme: ThemeData(
+        primarySwatch: Colors.teal,
+      ),
+      home: HomePage(),
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  @override
+  _HomePageState createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  List<dynamic> _news = [];
+  List<dynamic> _staff = [];
+  bool _loadingNews = true;
+  bool _loadingStaff = true;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchNews();
+    fetchStaff();
+  }
+
+  Future<void> fetchNews() async {
+    // Lekbeshi notices page (scrap as JSON is not available) - the site provides HTML.
+    // This starter attempts to fetch the public IDMS datasets where JSON is available.
+    try {
+      final idmsUrl = Uri.parse('https://data.lekbeshimun.gov.np/api/3/action/package_list');
+      final resp = await http.get(idmsUrl).timeout(Duration(seconds: 10));
+      if (resp.statusCode == 200) {
+        final map = json.decode(resp.body);
+        // map may contain 'result' -> list of dataset ids
+        if (map['result'] is List) {
+          setState(() {
+            _news = (map['result'] as List).take(10).toList();
+            _loadingNews = false;
+          });
+          return;
+        }
+      }
+    } catch (e) {
+      // fallback: show empty
+    }
+    setState(() {
+      _news = [];
+      _loadingNews = false;
+    });
+  }
+
+  Future<void> fetchStaff() async {
+    try {
+      final staffUrl = Uri.parse('https://lekbeshimun.gov.np/staff');
+      final resp = await http.get(staffUrl).timeout(Duration(seconds: 10));
+      if (resp.statusCode == 200) {
+        // The page is HTML. For starter app we will show the page in browser instead of parsing.
+        setState(() {
+          _staff = [{'name': 'Open staff page', 'url': staffUrl.toString()}];
+          _loadingStaff = false;
+        });
+        return;
+      }
+    } catch (e) {}
+    setState(() {
+      _staff = [];
+      _loadingStaff = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('लेकवेशी नगरपालिका'),
+      ),
+      drawer: AppDrawer(),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await fetchNews();
+          await fetchStaff();
+        },
+        child: ListView(
+          padding: EdgeInsets.all(12),
+          children: [
+            Text('Latest datasets (from IDMS)', style: Theme.of(context).textTheme.headline6),
+            SizedBox(height: 8),
+            _loadingNews ? Center(child: CircularProgressIndicator()) : _buildNewsList(),
+            Divider(),
+            Text('Staff', style: Theme.of(context).textTheme.headline6),
+            SizedBox(height: 8),
+            _loadingStaff ? Center(child: CircularProgressIndicator()) : _buildStaffList(),
+            Divider(),
+            Card(
+              child: ListTile(
+                title: Text('Contact Municipality'),
+                subtitle: Text('ito.lekbeshimun@gmail.com • +977-9848299551'),
+                leading: Icon(Icons.contact_mail),
+                onTap: () async {
+                  final uri = Uri.parse('mailto:ito.lekbeshimun@gmail.com');
+                  if (await canLaunchUrl(uri)) await launchUrl(uri);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        icon: Icon(Icons.feedback),
+        label: Text('Feedback'),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FeedbackPage())),
+      ),
+    );
+  }
+
+  Widget _buildNewsList() {
+    if (_news.isEmpty) return Text('No datasets found.');
+    return Column(
+      children: _news.map((d) {
+        final title = d.toString();
+        return Card(
+          child: ListTile(
+            title: Text(title),
+            trailing: Icon(Icons.open_in_new),
+            onTap: () async {
+              final url = 'https://data.lekbeshimun.gov.np/dataset/$title';
+              final uri = Uri.parse(url);
+              if (await canLaunchUrl(uri)) await launchUrl(uri);
+            },
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildStaffList() {
+    if (_staff.isEmpty) return Text('Staff data not available offline.');
+    return Column(
+      children: _staff.map((s) {
+        return Card(
+          child: ListTile(
+            title: Text(s['name'] ?? 'Staff'),
+            subtitle: s['url'] != null ? Text(s['url']) : null,
+            onTap: s['url'] != null
+                ? () async {
+                    final uri = Uri.parse(s['url']);
+                    if (await canLaunchUrl(uri)) await launchUrl(uri);
+                  }
+                : null,
+          ),
+        );
+      }).toList(),
+    );
+  }
+}
+
+class AppDrawer extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: ListView(
+        children: [
+          DrawerHeader(
+            decoration: BoxDecoration(color: Colors.teal),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('लेकवेशी नगरपालिका', style: TextStyle(color: Colors.white, fontSize: 20)),
+                SizedBox(height: 8),
+                Text('Surkhet, Karnali', style: TextStyle(color: Colors.white70)),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: Icon(Icons.language),
+            title: Text('Official Website'),
+            onTap: () async {
+              final uri = Uri.parse('https://lekbeshimun.gov.np/');
+              if (await canLaunchUrl(uri)) await launchUrl(uri);
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.map),
+            title: Text('IDMS Data Portal'),
+            onTap: () async {
+              final uri = Uri.parse('https://data.lekbeshimun.gov.np/');
+              if (await canLaunchUrl(uri)) await launchUrl(uri);
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.account_box),
+            title: Text('Ward Offices'),
+            onTap: () async {
+              final uri = Uri.parse('https://lekbeshimun.gov.np/ward-offices');
+              if (await canLaunchUrl(uri)) await launchUrl(uri);
+            },
+          ),
+          ListTile(
+            leading: Icon(Icons.note),
+            title: Text('News & Notices'),
+            onTap: () async {
+              final uri = Uri.parse('https://lekbeshimun.gov.np/news-notices');
+              if (await canLaunchUrl(uri)) await launchUrl(uri);
+            },
+          ),
+          Divider(),
+          ListTile(
+            leading: Icon(Icons.info),
+            title: Text('About'),
+            onTap: () => showAboutDialog(
+              context: context,
+              applicationName: 'Lekbeshi Municipality App',
+              applicationLegalese: 'Prototype - use official site for authoritative info.',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class FeedbackPage extends StatefulWidget {
+  @override
+  _FeedbackPageState createState() => _FeedbackPageState();
+}
+
+class _FeedbackPageState extends State<FeedbackPage> {
+  final _formKey = GlobalKey<FormState>();
+  String _name = '';
+  String _email = '';
+  String _message = '';
+  bool _sending = false;
+
+  Future<void> _sendFeedback() async {
+    if (!_formKey.currentState!.validate()) return;
+    _formKey.currentState!.save();
+    setState(() => _sending = true);
+
+    // Simple feedback: open mail client with populated body
+    final subject = Uri.encodeComponent('Mobile App Feedback');
+    final body = Uri.encodeComponent('Name: $_name\nEmail: $_email\n\nMessage:\n$_message');
+    final mailto = Uri.parse('mailto:ito.lekbeshimun@gmail.com?subject=$subject&body=$body');
+    if (await canLaunchUrl(mailto)) await launchUrl(mailto);
+
+    setState(() => _sending = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Feedback')),
+      body: Padding(
+        padding: EdgeInsets.all(12),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              TextFormField(
+                decoration: InputDecoration(labelText: 'Name'),
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+                onSaved: (v) => _name = v ?? '',
+              ),
+              TextFormField(
+                decoration: InputDecoration(labelText: 'Email'),
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+                onSaved: (v) => _email = v ?? '',
+              ),
+              TextFormField(
+                decoration: InputDecoration(labelText: 'Message'),
+                maxLines: 5,
+                validator: (v) => v == null || v.isEmpty ? 'Required' : null,
+                onSaved: (v) => _message = v ?? '',
+              ),
+              SizedBox(height: 12),
+              _sending ? CircularProgressIndicator() : ElevatedButton(onPressed: _sendFeedback, child: Text('Send'))
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/*
+  How this starter maps to the Lekbeshi website:
+  - Official site: https://lekbeshimun.gov.np/
+  - IDMS portal: https://data.lekbeshimun.gov.np/
+  - Staff: https://lekbeshimun.gov.np/staff
+  - News/Notices: https://lekbeshimun.gov.np/news-notices
+
+  Next steps to make a full production app:
+  1. Create a proper backend or use the municipality's open APIs for datasets (CKAN API at data.lekbeshimun.gov.np). Fetch structured datasets and render charts.
+  2. Add authentication (OTP) for citizen services (birth, death, certificates) if municipality exposes endpoints.
+  3. Implement offline caching, push notifications (Firebase Cloud Messaging), and PDF viewer to open published documents.
+  4. Localize strings in Nepali (use intl) and provide accessibility.
+  5. Add forms for online applications with file upload to the municipality email or REST endpoint.
+
+  If you want, I can now:
+  - produce a multi-file Flutter project with screens for: Notices, Services (apply online), Staff directory, Ward offices, Contact, IDMS datasets visualization (charts)
+  - or produce the same in React Native (JavaScript/TypeScript)
+  - or generate APK build instructions and CI config
+*/
